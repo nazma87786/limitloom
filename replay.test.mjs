@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadEngine } from './engine.mjs';
-import { reference } from './reference.mjs';
+import { reference, referencePairs } from './reference.mjs';
 
 test('separate client and evaluator modules replay one encrypted batch', async context => {
   const clientModule = await WebAssembly.compile(await readFile('client.wasm'));
@@ -50,4 +50,25 @@ test('separate client and evaluator modules replay one encrypted batch', async c
     assert.deepEqual([...decrypted], [...reference(values, a), ...reference(values, b)]);
   }
   context.diagnostic('96/96 decrypted decisions matched the independent reference');
+
+  const pairs = values.map(value => [value, 15 - value]);
+  client.write(Uint8Array.from(pairs.flat()));
+  const encryptedPairs = client.read(client.exports.client_encrypt());
+  const ranges = [
+    [0, 15, 0, 7, 0, 15, 8, 15],
+    [3, 11, 5, 9, 5, 13, 5, 9],
+    [0, 0, 15, 15, 15, 15, 0, 0],
+  ];
+  evaluator.write(encryptedPairs);
+  assert.equal(evaluator.exports.evaluator_replay_pairs(16, 0, 15, 9, 5, 0, 15, 0, 15), 0);
+  evaluator.write(encryptedPairs.subarray(0, 8));
+  assert.equal(evaluator.exports.evaluator_replay_pairs(16, ...ranges[0]), 0);
+  for (const bounds of ranges) {
+    evaluator.write(encryptedPairs);
+    const evaluated = evaluator.read(evaluator.exports.evaluator_replay_pairs(16, ...bounds));
+    client.write(evaluated);
+    const decrypted = client.read(client.exports.client_decrypt_pairs(16));
+    assert.deepEqual([...decrypted], referencePairs(pairs, bounds));
+  }
+  context.diagnostic('144/144 paired verdicts and change flags matched the independent reference');
 });

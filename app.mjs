@@ -1,10 +1,13 @@
 import { loadEngine } from './engine.mjs';
-import { reference } from './reference.mjs';
+import { reference, referencePairs } from './reference.mjs';
 
 const find = id => document.getElementById(id);
 const form = find('form');
 const measurementInput = find('measurements');
-const policyInputs = ['low-a', 'high-a', 'low-b', 'high-b'].map(find);
+const secondInput = find('measurements-2');
+const pairMode = find('pair-mode');
+const singleInputs = ['low-a', 'high-a', 'low-b', 'high-b'].map(find);
+const pairedInputs = ['low-a', 'high-a', 'low-a2', 'high-a2', 'low-b', 'high-b', 'low-b2', 'high-b2'].map(find);
 const run = find('run');
 const reset = find('reset-example');
 const status = find('status');
@@ -18,14 +21,18 @@ function updateStatus(message, isError = false) {
   status.dataset.error = String(isError);
 }
 
-function getBounds() {
-  return policyInputs.map(input => input.valueAsNumber);
+function activeBounds() {
+  return pairMode.checked ? pairedInputs : singleInputs;
 }
 
 function paintRulers() {
-  const bounds = getBounds();
-  ['baseline-ruler', 'proposed-ruler'].forEach((id, index) => {
-    const [min, max] = bounds.slice(index * 2, index * 2 + 2);
+  const pairs = [
+    ['baseline-ruler', 'low-a', 'high-a'], ['proposed-ruler', 'low-b', 'high-b'],
+    ['baseline-ruler-2', 'low-a2', 'high-a2'], ['proposed-ruler-2', 'low-b2', 'high-b2'],
+  ];
+  pairs.forEach(([id, lower, upper]) => {
+    const min = find(lower).valueAsNumber;
+    const max = find(upper).valueAsNumber;
     const ticks = Array.from({ length: 16 }, (_, tick) => {
       const marker = document.createElement('span');
       marker.classList.toggle('on', min <= tick && tick <= max);
@@ -41,28 +48,44 @@ function invalidate() {
   empty.textContent = 'Run a replay to compare the two policies.';
   find('runtime').textContent = '';
   updateStatus('');
+  ['second-measurement', 'baseline-second', 'proposed-second'].forEach(id => {
+    find(id).hidden = !pairMode.checked;
+  });
+  find('value-heading').textContent = pairMode.checked ? 'Values' : 'Value';
   paintRulers();
 }
 
-function readInputs() {
-  const entries = measurementInput.value.split(',').map(text => text.trim());
+function readMeasurements(input) {
+  const entries = input.value.split(',').map(text => text.trim());
   if (entries.length > 16 || entries.some(text => !/^([0-9]|1[0-5])$/.test(text))) {
-    measurementInput.focus();
+    input.focus();
     throw new Error('Enter between 1 and 16 comma-separated integers from 0 to 15.');
   }
-  const bounds = getBounds();
+  return entries.map(Number);
+}
+
+function readInputs() {
+  const paired = pairMode.checked;
+  const first = readMeasurements(measurementInput);
+  const second = paired ? readMeasurements(secondInput) : null;
+  if (second && first.length !== second.length) {
+    secondInput.focus();
+    throw new Error('Both measurement lists must have the same number of values.');
+  }
+  const policyInputs = activeBounds();
+  const bounds = policyInputs.map(input => input.valueAsNumber);
   const badIndex = bounds.findIndex(value => !Number.isInteger(value) || value < 0 || value > 15);
   if (badIndex !== -1) {
     policyInputs[badIndex].focus();
     throw new Error('Each policy bound must be an integer from 0 to 15.');
   }
-  for (const index of [0, 2]) {
+  for (let index = 0; index < bounds.length; index += 2) {
     if (bounds[index] > bounds[index + 1]) {
       policyInputs[index].focus();
       throw new Error('A policy minimum must be less than or equal to its maximum.');
     }
   }
-  return { values: entries.map(Number), bounds };
+  return { values: second ? first.map((value, index) => [value, second[index]]) : first, bounds, paired };
 }
 
 function request(worker, id, data, transfer = []) {
@@ -113,8 +136,8 @@ function verdictCell(row, decision) {
   row.insertCell().append(value);
 }
 
-function render(values, bounds, outcomes, elapsed, reused) {
-  const expected = [
+function render(values, bounds, outcomes, elapsed, reused, paired) {
+  const expected = paired ? referencePairs(values, bounds) : [
     ...reference(values, bounds.slice(0, 2)),
     ...reference(values, bounds.slice(2)),
   ];
@@ -123,17 +146,18 @@ function render(values, bounds, outcomes, elapsed, reused) {
   let gained = 0;
   const rows = document.createDocumentFragment();
   values.forEach((value, index) => {
-    const baseline = outcomes[index];
-    const proposed = outcomes[values.length + index];
+    const [baseline, proposed, changed] = paired
+      ? outcomes.subarray(index * 3, index * 3 + 3)
+      : [outcomes[index], outcomes[values.length + index], outcomes[index] !== outcomes[values.length + index]];
     const row = document.createElement('tr');
     row.insertCell().textContent = String(index + 1).padStart(2, '0');
-    row.insertCell().textContent = value;
+    row.insertCell().textContent = paired ? value.join(' / ') : value;
     verdictCell(row, baseline);
     verdictCell(row, proposed);
-    if (baseline > proposed) lost++;
-    if (baseline < proposed) gained++;
-    row.classList.toggle('delta', baseline !== proposed);
-    row.insertCell().textContent = baseline === proposed ? 'Unchanged' : proposed ? 'Newly passing' : 'Newly failing';
+    if (changed && baseline > proposed) lost++;
+    if (changed && baseline < proposed) gained++;
+    row.classList.toggle('delta', Boolean(changed));
+    row.insertCell().textContent = changed ? (baseline === proposed ? 'Mismatch' : proposed ? 'Newly passing' : 'Newly failing') : 'Unchanged';
     rows.append(row);
   });
   find('rows').replaceChildren(rows);
@@ -143,7 +167,7 @@ function render(values, bounds, outcomes, elapsed, reused) {
   const allMatch = matches === outcomes.length;
   const referenceStatus = find('reference-status');
   referenceStatus.textContent = allMatch
-    ? 'Every decrypted decision matched the independent plaintext reference.'
+    ? (paired ? 'Every decrypted verdict and change flag matched the independent plaintext reference.' : 'Every decrypted decision matched the independent plaintext reference.')
     : 'The decrypted result differs from the plaintext reference. Treat this replay as invalid.';
   referenceStatus.classList.toggle('mismatch', !allMatch);
   find('runtime').textContent = (elapsed / 1000).toFixed(2) + ' s · worker';
@@ -158,17 +182,18 @@ function setBusy(value) {
   busy = value;
   run.disabled = value;
   reset.disabled = value;
-  measurementInput.disabled = value;
-  policyInputs.forEach(input => { input.disabled = value; });
+  [measurementInput, secondInput, pairMode, ...pairedInputs].forEach(input => {
+    input.disabled = value;
+  });
   form.setAttribute('aria-busy', String(value));
 }
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
-  let values, bounds;
+  let values, bounds, paired;
   try {
-    ({ values, bounds } = readInputs());
+    ({ values, bounds, paired } = readInputs());
   } catch (error) {
     updateStatus(error.message, true);
     return;
@@ -182,21 +207,22 @@ form.addEventListener('submit', async event => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       session = await startSession();
     }
-    const batch = values.join(',');
+    const batch = JSON.stringify(values);
     const reused = batch === session.batch;
     if (!reused) {
-      session.client.write(Uint8Array.from(values));
+      session.client.write(Uint8Array.from(paired ? values.flat() : values));
       session.ciphertext = session.client.read(session.client.exports.client_encrypt());
       session.batch = batch;
     }
     updateStatus('Evaluating both encrypted policies…');
     const ciphertext = session.ciphertext.slice();
     const { output, elapsed } = await request(session.worker, ++session.sequence, {
-      type: 'replay', ciphertext, rows: values.length, bounds,
+      type: 'replay', ciphertext, rows: values.length, bounds, paired,
     }, [ciphertext.buffer]);
     session.client.write(output);
-    const outcomes = session.client.read(session.client.exports.client_decrypt(values.length));
-    render(values, bounds, outcomes, elapsed, reused);
+    const decrypt = paired ? session.client.exports.client_decrypt_pairs : session.client.exports.client_decrypt;
+    const outcomes = session.client.read(decrypt(values.length));
+    render(values, bounds, outcomes, elapsed, reused, paired);
   } catch (error) {
     session?.worker.terminate();
     session = undefined;

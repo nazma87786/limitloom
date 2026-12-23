@@ -53,6 +53,10 @@ legend { padding-inline: 5px; font-weight: 730; font-size: .9rem; }
 label { display: grid; gap: 5px; font-size: .77rem; color: #425348; font-weight: 650; }
 textarea, input { color: var(--ink); width: 100%; min-width: 0; padding: 7px 9px; background: #fafbf7; border: 1px solid #ccd6c8; border-radius: 6px; font-size: .92rem; }
 textarea { margin-top: 5px; display: block; resize: vertical; }
+.mode-control { display: flex; align-items: center; gap: 7px; margin-top: 11px; }
+.mode-control input { width: auto; margin: 0; accent-color: var(--accent); }
+.second-measurement { margin-top: 12px; }
+.second-measurement .pair { margin-top: 4px; }
 .hint { color: var(--muted); font-size: .79rem; margin: 6px 0 0; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ruler { display: grid; gap: 3px; grid-template-columns: repeat(16, 1fr); margin-top: 15px; }

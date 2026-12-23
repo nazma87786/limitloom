@@ -43,6 +43,12 @@
             <label for="measurements">Measurements</label>
             <textarea id="measurements" rows="2" aria-describedby="input-hint" required>0, 2, 3, 5, 7, 9, 11, 13, 15</textarea>
             <p class="hint" id="input-hint">Enter 1–16 integers from 0 to 15, separated by commas.</p>
+            <label class="mode-control"><input id="pair-mode" type="checkbox"> Use two measurements per record</label>
+            <div class="second-measurement" id="second-measurement" hidden>
+              <label for="measurements-2">Second measurements</label>
+              <textarea id="measurements-2" rows="2" aria-describedby="pair-hint">7, 7, 7, 0, 7, 7, 7, 7, 15</textarea>
+              <p class="hint" id="pair-hint">Enter one value for each first measurement in the same order.</p>
+            </div>
           </fieldset>
           <fieldset class="policy baseline">
             <legend>Baseline policy</legend>
@@ -51,6 +57,14 @@
               <label for="high-a">Max <input id="high-a" type="number" value="11" min="0" max="15" step="1" required></label>
             </div>
             <div class="ruler" id="baseline-ruler" aria-hidden="true"></div>
+            <div class="second-measurement" id="baseline-second" hidden>
+              <p class="hint">Second measurement</p>
+              <div class="pair">
+                <label for="low-a2">Min <input id="low-a2" type="number" value="5" min="0" max="15" step="1"></label>
+                <label for="high-a2">Max <input id="high-a2" type="number" value="9" min="0" max="15" step="1"></label>
+              </div>
+              <div class="ruler" id="baseline-ruler-2" aria-hidden="true"></div>
+            </div>
           </fieldset>
           <fieldset class="policy proposed">
             <legend>Proposed policy</legend>
@@ -59,6 +73,14 @@
               <label for="high-b">Max <input id="high-b" type="number" value="13" min="0" max="15" step="1" required></label>
             </div>
             <div class="ruler" id="proposed-ruler" aria-hidden="true"></div>
+            <div class="second-measurement" id="proposed-second" hidden>
+              <p class="hint">Second measurement</p>
+              <div class="pair">
+                <label for="low-b2">Min <input id="low-b2" type="number" value="5" min="0" max="15" step="1"></label>
+                <label for="high-b2">Max <input id="high-b2" type="number" value="9" min="0" max="15" step="1"></label>
+              </div>
+              <div class="ruler" id="proposed-ruler-2" aria-hidden="true"></div>
+            </div>
           </fieldset>
         </div>
         <div class="actions">
@@ -82,7 +104,7 @@
         <p id="reference-status"></p>
         <table>
           <caption class="sr-only">Decrypted outcomes for both tolerance policies</caption>
-          <thead><tr><th scope="col">Record</th><th scope="col">Value</th><th scope="col">Baseline</th><th scope="col">Proposed</th><th scope="col">Change</th></tr></thead>
+          <thead><tr><th scope="col">Record</th><th scope="col" id="value-heading">Value</th><th scope="col">Baseline</th><th scope="col">Proposed</th><th scope="col">Change</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
@@ -92,7 +114,7 @@
       <h2 id="method-title">How it works</h2>
       <div class="method-grid">
         <div><h3>Encrypt locally</h3><p>The client generates a fresh session key and encrypts each measurement.</p></div>
-        <div><h3>Evaluate in a worker</h3><p>The worker receives ciphertexts, an evaluation key and public bounds. It returns encrypted decisions.</p></div>
+        <div><h3>Evaluate in a worker</h3><p>The worker receives ciphertexts, an evaluation key and public bounds. For a pair, Primus TFHE AND requires both measurements to pass, and XOR detects whether the result changed.</p></div>
         <div><h3>Decrypt and compare</h3><p>The client decrypts the decisions and checks each one against an independent plaintext calculation.</p></div>
       </div>
       <p class="notice">Primus TFHE uses experimental parameters. Use synthetic measurements only. The plaintext comparison checks this browser run. It does not prove a remote computation.</p>

@@ -11,9 +11,14 @@ Limitloom replays a proposed inspection tolerance against an existing batch of e
 3. Try measurements `0, 1, 7, 14, 15` with baseline **0–15** and proposed **7–7**. Four records become failing. All **10** decisions should match.
 4. Try a reversed range or an out-of-domain measurement. The form stops before encrypted evaluation.
 
+### Two measurements per record
+
+Enable **Use two measurements per record**. Keep the example lists and policy ranges. Record **3** (values 3 and 7) becomes failing, record **8** (13 and 7) becomes passing, and record **4** (5 and 0) fails both policies because its second measurement is out of range. The independent comparison should show **27 / 27** matching verdicts and change flags. In pair mode, each position in the first list pairs with the same position in the second list.
+
+
 ## Cryptographic boundary
 
-The main page loads `client.wasm`, which generates session keys using Web Crypto, encrypts the measurements locally, and decrypts the returned decisions. An isolated browser worker loads a separate `evaluator.wasm`. It receives the serialized Primus evaluation key, LWE ciphertexts, row count and public policy bounds. There are no client or decryption exports in the evaluator module. The worker applies one Primus TFHE GLWE NTT programmable bootstrap per record per policy. The client compares the decrypted bits against a JavaScript reference that enumerates the accepted values.
+The main page loads `client.wasm`, which generates session keys using Web Crypto, encrypts the measurements locally, and decrypts the returned decisions. An isolated browser worker loads a separate `evaluator.wasm`. It receives the serialized Primus evaluation key, LWE ciphertexts, row count and public policy bounds. There are no client or decryption exports in the evaluator module. In single-measurement mode the worker applies one Primus TFHE GLWE NTT programmable bootstrap per record per policy. Pair mode uses an interleaved Primus lookup per measurement to evaluate both policy ranges. The resulting modulus-4 ciphertexts feed two official TFHE AND gates, one for each policy, then an official TFHE XOR gate compares the encrypted verdicts. The worker returns all three ciphertexts. The independent plaintext calculation checks both decrypted verdicts and the decrypted change flag. The client compares the decrypted bits against a JavaScript reference that enumerates the accepted values.
 
 The current batch is kept in memory. Edits to either policy replay the original ciphertexts. Edits to measurements produce fresh ciphertexts. The static site serves code and does not receive any input, key or result. The browser and application origin remain trusted. The experimental fixture provides a functional test on synthetic data. Primus does not recommend it as a security or failure-probability preset. The independent comparison does not authenticate a remote computation.
 
@@ -21,7 +26,7 @@ The unchanged evaluation and encryption kernels come from [Primus FHE](https://g
 
 ## Run and rebuild
 
-With Node 24, run `node --test replay.test.mjs` to verify the checked-in modules with fresh keys, separate memories, malformed inputs and all 16 measurements under three policy pairs.
+With Node 24, run `node --test replay.test.mjs` to verify the checked-in modules with fresh keys, separate memories, malformed inputs, all 16 single measurements, and paired verdicts and change flags across three policy comparisons.
 
 ```sh
 node build.mjs

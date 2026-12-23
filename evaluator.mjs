@@ -17,7 +17,8 @@ self.onmessage = async ({ data }) => {
     }
     if (data.type !== 'replay') throw new Error('Unknown evaluator request.');
     engine.write(data.ciphertext);
-    const output = engine.read(engine.exports.evaluator_replay(data.rows, ...data.bounds));
+    const replay = data.paired ? engine.exports.evaluator_replay_pairs : engine.exports.evaluator_replay;
+    const output = engine.read(replay(data.rows, ...data.bounds));
     self.postMessage(
       { id: data.id, output, elapsed: performance.now() - started },
       [output.buffer],

@@ -122,7 +122,7 @@ pub extern "C" fn client_encrypt() -> u32 {
         let mut rng: rand::rngs::StdRng = rand::make_rng();
         let Ok(encryptor) = context.encryptor(key.external_lwe_secret_key()) else { return 0; };
         PACKET.with_borrow_mut(|packet| {
-            if !(1..=MAX_ROWS).contains(&packet.len())
+            if !(1..=MAX_ROWS * 2).contains(&packet.len())
                 || packet.iter().any(|&value| u32::from(value) > MAX_VALUE)
             {
                 return 0;
@@ -151,6 +151,33 @@ pub extern "C" fn client_decrypt(rows: u32) -> u32 {
         let Ok(decryptor) = context.pbs_decryptor(key.external_lwe_secret_key()) else { return 0; };
         PACKET.with_borrow_mut(|packet| {
             let Some(ciphertexts) = unpack_ciphertexts(context, packet, rows as usize * 2) else {
+                return 0;
+            };
+            packet.clear();
+            for ciphertext in &ciphertexts {
+                match decryptor.decrypt(ciphertext.as_view()) {
+                    Ok(bit @ 0..=1) => packet.push(bit as u8),
+                    _ => return 0,
+                }
+            }
+            packet.len() as u32
+        })
+    })
+}
+
+#[cfg(feature = "client")]
+#[unsafe(no_mangle)]
+pub extern "C" fn client_decrypt_pairs(rows: u32) -> u32 {
+    if !(1..=MAX_ROWS as u32).contains(&rows) {
+        return 0;
+    }
+    CLIENT.with_borrow(|client| {
+        let Some((context, key)) = client else { return 0; };
+        let Ok(decryptor) = context.pbs_decryptor_with_message_modulus(key.external_lwe_secret_key(), 4) else {
+            return 0;
+        };
+        PACKET.with_borrow_mut(|packet| {
+            let Some(ciphertexts) = unpack_ciphertexts(context, packet, rows as usize * 3) else {
                 return 0;
             };
             packet.clear();
@@ -219,6 +246,61 @@ pub extern "C" fn evaluator_replay(rows: u32, low_a: u32, high_a: u32, low_b: u3
                 )) else { return 0; };
                 for input in &ciphertexts {
                     evaluator.apply_lookup_table_to(input.as_view(), &table, output.as_mut_view());
+                    pack_words(packet, &output.0);
+                }
+            }
+            packet.len() as u32
+        })
+    })
+}
+
+#[cfg(feature = "evaluator")]
+#[unsafe(no_mangle)]
+pub extern "C" fn evaluator_replay_pairs(
+    rows: u32, low_a: u32, high_a: u32, low_b: u32, high_b: u32,
+    low_c: u32, high_c: u32, low_d: u32, high_d: u32,
+) -> u32 {
+    use primus_tfhe_glwe_ntt::{BooleanGate, PbsMessageConfig};
+
+    let ranges = [(low_a, high_a), (low_b, high_b), (low_c, high_c), (low_d, high_d)];
+    if !(1..=MAX_ROWS as u32).contains(&rows)
+        || ranges.iter().any(|&(low, high)| low > high || high > MAX_VALUE)
+    {
+        return 0;
+    }
+    EVALUATOR.with_borrow(|state| {
+        let Some((context, key)) = state else { return 0; };
+        let messages = PbsMessageConfig::new(32).with_output_modulus(4);
+        let Ok(compiler) = context.pbs_lookup_table_compiler_with_messages(messages) else { return 0; };
+        let mut config = experimental::CLASSIC_PBS_U64;
+        config.messages = PbsMessageConfig::new(4);
+        let Ok(boolean_context) = Context::try_from_pbs_config(config) else { return 0; };
+        let Ok(mut gates) = boolean_context.boolean_evaluator(key) else { return 0; };
+        let Ok(mut evaluator) = context.evaluator(key) else { return 0; };
+        let table = |measurement| compiler.compile_interleaved_fn(2, |value, policy| {
+            let (low, high) = ranges[policy * 2 + measurement];
+            u64::from(value >= low as usize && value <= high as usize)
+        });
+        let (Ok(first_table), Ok(second_table)) = (table(0), table(1)) else { return 0; };
+
+        PACKET.with_borrow_mut(|packet| {
+            let Some(ciphertexts) = unpack_ciphertexts(context, packet, rows as usize * 2) else {
+                return 0;
+            };
+            packet.clear();
+            let mut first = std::array::from_fn::<_, 2, _>(|_| context.allocate_lwe_ciphertext());
+            let mut second = std::array::from_fn::<_, 2, _>(|_| context.allocate_lwe_ciphertext());
+            let mut baseline = context.allocate_lwe_ciphertext();
+            let mut proposed = context.allocate_lwe_ciphertext();
+            let mut change = context.allocate_lwe_ciphertext();
+
+            for row in ciphertexts.chunks_exact(2) {
+                evaluator.apply_interleaved_lookup_table_to(row[0].as_view(), &first_table, &mut first);
+                evaluator.apply_interleaved_lookup_table_to(row[1].as_view(), &second_table, &mut second);
+                gates.evaluate_binary_to(BooleanGate::And, first[0].as_view(), second[0].as_view(), baseline.as_mut_view());
+                gates.evaluate_binary_to(BooleanGate::And, first[1].as_view(), second[1].as_view(), proposed.as_mut_view());
+                gates.evaluate_binary_to(BooleanGate::Xor, baseline.as_view(), proposed.as_view(), change.as_mut_view());
+                for output in [&baseline, &proposed, &change] {
                     pack_words(packet, &output.0);
                 }
             }
