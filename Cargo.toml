@@ -1,0 +1,28 @@
+[package]
+name = "limitloom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "core.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = ["client"]
+client = ["dep:rand"]
+evaluator = []
+
+[dependencies]
+primus_ntt = { path = ".work/primus-fhe/crates/primus_ntt" }
+primus_tfhe_glwe_ntt = { path = ".work/primus-fhe/crates/primus_tfhe_glwe_ntt" }
+primus_glwe = { path = ".work/primus-fhe/crates/primus_glwe", features = ["ntt"] }
+primus_reduce = { path = ".work/primus-fhe/crates/primus_reduce" }
+rand = { version = "=0.10.5", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = "=0.4.4"
+
+[profile.release]
+strip = true
+opt-level = 3

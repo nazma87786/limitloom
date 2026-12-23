@@ -1,0 +1,75 @@
+--- a/crates/primus_tfhe_glwe_ntt/src/bootstrapping_key.rs
++++ b/crates/primus_tfhe_glwe_ntt/src/bootstrapping_key.rs
+@@ -30,6 +30,41 @@
+ }
+ 
+ impl<T: FheUint> NttGlweBootstrappingKey<T> {
++    /// Rebinds previously exported classic NTT values to their original public parameters.
++    /// The caller must preserve the original transform convention and key pairing.
++    pub fn from_ntt_data(
++        data: Vec<T>,
++        input_dimension: LweDimension,
++        input_distribution: SecretKeyDistr,
++        input_modulus: Option<T>,
++        parameters: &GgswParameters<T, BarrettModulus<T>>,
++    ) -> Option<Self> {
++        if !input_distribution.is_binary() && !input_distribution.is_ternary() {
++            return None;
++        }
++        let controls = input_dimension.get().checked_mul(if input_distribution.is_binary() {
++            1
++        } else {
++            2
++        })?;
++        let size = parameters.size();
++        let cipher_modulus = parameters.cipher_modulus().value();
++        if data.len() != controls.checked_mul(size.ggsw_len())?
++            || data.iter().any(|&coefficient| coefficient >= cipher_modulus)
++        {
++            return None;
++        }
++        Some(Self {
++            data,
++            input_dimension,
++            input_distribution,
++            input_modulus,
++            size,
++            cipher_modulus,
++            basis: parameters.basis().clone(),
++        })
++    }
++
+     /// Returns the input LWE dimension.
+     #[must_use]
+     #[inline]
+--- a/crates/primus_glwe/src/key_switch/ntt.rs
++++ b/crates/primus_glwe/src/key_switch/ntt.rs
+@@ -33,6 +33,28 @@
+ }
+ 
+ impl<T: FheUint> NttGlweKeySwitchingKey<T> {
++    /// Rebinds previously exported NTT values to their original public parameters.
++    /// The caller must preserve the original transform convention and key pairing.
++    pub fn from_ntt_data<M: FieldContext<T>>(
++        data: Vec<T>,
++        parameters: &GlweKeySwitchingParameters<T, M>,
++    ) -> Option<Self> {
++        let input_size = parameters.input_size();
++        let output = parameters.output();
++        let output_size = output.size();
++        let expected = input_size.dimension().get().checked_mul(output_size.glev_len())?;
++        let modulus = output.cipher_modulus().explicit_value()?;
++        if data.len() != expected || data.iter().any(|&coefficient| coefficient >= modulus) {
++            return None;
++        }
++        Some(Self {
++            data,
++            input_size,
++            output_size,
++            basis: output.basis().clone(),
++        })
++    }
++
+     /// Generates an NTT GLWE key-switching key.
+     /// Input and output keys must match the layouts bound by `parameters`;
+     /// their polynomial length is shared, but their dimensions may differ.

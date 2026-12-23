@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Replay inspection tolerance changes on encrypted measurements in your browser.">
+  <meta name="theme-color" content="#17241c">
+  <title>Limitloom — Encrypted tolerance replay</title>
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell nav">
+      <a class="brand" href="./" aria-label="Limitloom home"><img src="./logo.svg" alt="" width="36" height="36">Limitloom</a>
+      <nav aria-label="Main navigation">
+        <a href="#method">How it works</a>
+        <a href="https://github.com/nazma87786/limitloom">Source <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+    <div class="shell hero">
+      <div class="hero-copy">
+        <p class="eyebrow">ENCRYPTED INSPECTION REPLAY</p>
+        <h1>One batch.<br><em>Two tolerances.</em></h1>
+        <p>See which inspection decisions change when you revise a tolerance. Primus TFHE runs both policies on encrypted measurements in a separate browser worker.</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="grid-art"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="hero-track first"></div><div class="hero-track second"></div>
+        <span class="art-label left">0</span><span class="art-label right">15</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <section class="controls" aria-labelledby="setup">
+      <div class="section-head"><h2 id="setup">Set up a replay</h2><span class="tag">Synthetic data only</span></div>
+      <form id="form" novalidate>
+        <div class="grid-form">
+          <fieldset class="batch">
+            <legend>Measurement batch</legend>
+            <label for="measurements">Measurements</label>
+            <textarea id="measurements" rows="2" aria-describedby="input-hint" required>0, 2, 3, 5, 7, 9, 11, 13, 15</textarea>
+            <p class="hint" id="input-hint">Enter 1–16 integers from 0 to 15, separated by commas.</p>
+          </fieldset>
+          <fieldset class="policy baseline">
+            <legend>Baseline policy</legend>
+            <div class="pair">
+              <label for="low-a">Min <input id="low-a" type="number" value="3" min="0" max="15" step="1" required></label>
+              <label for="high-a">Max <input id="high-a" type="number" value="11" min="0" max="15" step="1" required></label>
+            </div>
+            <div class="ruler" id="baseline-ruler" aria-hidden="true"></div>
+          </fieldset>
+          <fieldset class="policy proposed">
+            <legend>Proposed policy</legend>
+            <div class="pair">
+              <label for="low-b">Min <input id="low-b" type="number" value="5" min="0" max="15" step="1" required></label>
+              <label for="high-b">Max <input id="high-b" type="number" value="13" min="0" max="15" step="1" required></label>
+            </div>
+            <div class="ruler" id="proposed-ruler" aria-hidden="true"></div>
+          </fieldset>
+        </div>
+        <div class="actions">
+          <button id="run" type="submit">Run encrypted replay <span aria-hidden="true">↗</span></button>
+          <button class="secondary" id="reset" type="button">Reset example</button>
+          <span class="hint bounds">Both bounds are inclusive.</span>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section id="results" class="results" aria-labelledby="results-title">
+      <div class="section-head"><h2 id="results-title">Decision changes</h2><span id="runtime" class="runtime"></span></div>
+      <p class="empty" id="empty">Run a replay to compare the two policies.</p>
+      <div id="report" hidden>
+        <div class="metrics">
+          <div><span>Newly failing</span><strong id="lost">—</strong></div>
+          <div><span>Newly passing</span><strong id="gained">—</strong></div>
+          <div><span>Plaintext comparison</span><strong id="matched">—</strong></div>
+        </div>
+        <p id="reference-status"></p>
+        <table>
+          <caption class="sr-only">Decrypted outcomes for both tolerance policies</caption>
+          <thead><tr><th scope="col">Record</th><th scope="col">Value</th><th scope="col">Baseline</th><th scope="col">Proposed</th><th scope="col">Change</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="method" id="method" aria-labelledby="method-title">
+      <h2 id="method-title">How it works</h2>
+      <div class="method-grid">
+        <div><h3>Encrypt locally</h3><p>The client generates a fresh session key and encrypts each measurement.</p></div>
+        <div><h3>Evaluate in a worker</h3><p>The worker receives ciphertexts, an evaluation key and public bounds. It returns encrypted decisions.</p></div>
+        <div><h3>Decrypt and compare</h3><p>The client decrypts the decisions and checks each one against an independent plaintext calculation.</p></div>
+      </div>
+      <p class="notice">Primus TFHE uses experimental parameters. Use synthetic measurements only. The plaintext comparison checks this browser run. It does not prove a remote computation.</p>
+    </section>
+  </main>
+  <footer class="shell footer"><span>Limitloom</span><a href="https://github.com/primus-labs/primus-fhe">Primus FHE <span aria-hidden="true">↗</span></a></footer>
+</body>
+</html>
